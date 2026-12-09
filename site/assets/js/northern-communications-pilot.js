@@ -21,7 +21,7 @@ function renderPreview(html){
  if(typeof html!=="string"||!html.trim())throw Error("No email content was returned. Please try preview again.");
  const input=document.createElement("template");input.innerHTML=html;
  const allowed=new Set(["TABLE","TBODY","THEAD","TFOOT","TR","TD","TH","P","H1","H2","H3","DIV","SPAN","STRONG","B","EM","I","BR","A"]);
- const props=new Set(["margin","margin-top","margin-bottom","margin-left","margin-right","padding","padding-top","padding-bottom","padding-left","padding-right","background","background-color","color","font-family","font-size","font-weight","font-style","letter-spacing","line-height","text-align","text-decoration","display","width","max-width","min-width","border","border-radius","border-collapse","vertical-align"]);
+ const props=new Set(["margin","margin-top","margin-bottom","margin-left","margin-right","padding","padding-top","padding-bottom","padding-left","padding-right","background","background-color","color","font-family","font-size","font-weight","font-style","letter-spacing","line-height","text-align","text-decoration","display","width","max-width","min-width","border","border-left","border-radius","border-collapse","vertical-align","overflow-wrap"]);
  function copy(node){
   if(node.nodeType===Node.TEXT_NODE)return document.createTextNode(node.textContent||"");
   if(node.nodeType!==Node.ELEMENT_NODE||!allowed.has(node.tagName))return null;
@@ -63,7 +63,7 @@ async function open(id=""){
  try{
   config=await api("config");choices=getRecords().filter(r=>r.participant_email&&r.journey_id);
   const select=el("ncRecipient");select.replaceChildren(new Option("New or interested participant (manual entry)",""));for(const r of choices)select.append(new Option((r.participant_name||"Participant")+" — "+r.participant_email,r.journey_id));select.value=id;recipientChanged();
-  const templates=el("ncTemplate");templates.replaceChildren(...config.templates.map(t=>new Option(t.label,t.key)));templateChanged();el("ncNote").value="";
+  const templates=el("ncTemplate");templates.replaceChildren();const groups=new Map();for(const t of config.templates){const g=t.group||"Email templates";if(!groups.has(g)){const optgroup=document.createElement("optgroup");optgroup.label=g;groups.set(g,optgroup);templates.append(optgroup);}groups.get(g).append(new Option(t.label,t.key));}templateChanged();el("ncNote").value="";
   const mode=el("ncMode");mode.replaceChildren(new Option("Test — send to "+(config.test_email||config.coach_email),"test"));if(config.participant_send_enabled)mode.append(new Option("Send to participant","participant"));mode.value="test";
   el("ncBanner").textContent=config.participant_send_enabled?"Individual emails only. Review before sending.":"Pilot mode: test messages go only to your authorized test address ("+(config.test_email||config.coach_email)+"). Participant sending is locked.";
   await history();
