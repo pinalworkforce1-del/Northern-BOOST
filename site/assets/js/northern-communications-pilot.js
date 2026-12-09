@@ -4,7 +4,7 @@
 const el=(id)=>document.getElementById(id);
 const cfg=window.BOOST_CONFIG||{};
 let getRecords=()=>[], config=null, pending=null, busy=false, choices=[];
-const modalHtml='<dialog id="ncDialog" style="width:min(760px,96vw);max-height:90vh;overflow:auto;border:1px solid #cbdfe7;border-radius:15px;padding:0;color:#182d45;background:#fff"><div style="padding:18px;background:#101d40;color:white;display:flex;align-items:center;justify-content:space-between"><div><small>NORTHERN BOOST • STAFF PILOT</small><h2 style="margin:4px 0">Participant Communications</h2></div><button type="button" class="btn alt" id="ncClose">Close</button></div><div style="padding:20px"><div id="ncBanner" style="background:#edf7f8;padding:12px;border-radius:8px;margin-bottom:12px">Loading authorized email configuration…</div><form id="ncForm" style="display:grid;gap:12px"><label>Recipient<select id="ncRecipient"><option value="">New or interested participant (manual entry)</option></select></label><label>Participant name<input id="ncName" maxlength="120" autocomplete="off"></label><label>Participant email<input id="ncEmail" type="email" maxlength="254" required autocomplete="off"></label><label>Template<select id="ncTemplate"></select></label><label>Subject<input id="ncSubject" maxlength="150" required></label><label>Personal message<textarea id="ncNote" maxlength="2000" rows="4" style="width:100%;padding:10px;border:1px solid #cbdfe7;border-radius:6px"></textarea></label><label>Send mode<select id="ncMode"><option value="test">Test — send to my staff email</option></select></label><button type="submit" class="btn" id="ncPreview">Preview email</button></form><div id="ncPreviewWrap" hidden style="margin-top:16px"><h3>Review before sending</h3><p id="ncEnvelope" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><iframe id="ncFrame" sandbox="" title="Email preview" style="width:100%;height:440px;border:1px solid #cbdfe7;border-radius:8px"></iframe><label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input type="checkbox" id="ncConfirm" style="width:auto"> I reviewed the recipient and email.</label><button type="button" class="btn" id="ncSend" disabled>Send reviewed email</button></div><p id="ncStatus" role="status" aria-live="polite" style="white-space:pre-wrap"></p><hr><h3>My recent communications</h3><p style="font-size:12px;color:#526174">Accepted means Resend accepted the request; it does not prove inbox delivery. Unknown outcomes must be checked before retrying.</p><button type="button" class="btn alt" id="ncHistoryBtn">Refresh history</button><div id="ncHistory" style="margin-top:10px"></div></div></dialog>';
+const modalHtml='<dialog id="ncDialog" style="width:min(760px,96vw);max-height:90vh;overflow:auto;border:1px solid #cbdfe7;border-radius:15px;padding:0;color:#182d45;background:#fff"><div style="padding:18px;background:#101d40;color:white;display:flex;align-items:center;justify-content:space-between"><div><small>NORTHERN BOOST • STAFF PILOT</small><h2 style="margin:4px 0">Participant Communications</h2></div><button type="button" class="btn alt" id="ncClose">Close</button></div><div style="padding:20px"><div id="ncBanner" style="background:#edf7f8;padding:12px;border-radius:8px;margin-bottom:12px">Loading authorized email configuration…</div><form id="ncForm" style="display:grid;gap:12px"><label>Recipient<select id="ncRecipient"><option value="">New or interested participant (manual entry)</option></select></label><label>Participant name<input id="ncName" maxlength="120" autocomplete="off"></label><label>Participant email<input id="ncEmail" type="email" maxlength="254" required autocomplete="off"></label><label>Template<select id="ncTemplate"></select></label><label>Subject<input id="ncSubject" maxlength="150" required></label><label>Personal message<textarea id="ncNote" maxlength="2000" rows="4" style="width:100%;padding:10px;border:1px solid #cbdfe7;border-radius:6px"></textarea></label><label>Send mode<select id="ncMode"><option value="test">Test — send to my staff email</option></select></label><button type="submit" class="btn" id="ncPreview">Preview email</button></form><div id="ncPreviewWrap" hidden style="margin-top:16px"><h3>Review before sending</h3><p id="ncEnvelope" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><div id="ncFrame" role="region" aria-label="Email preview" style="width:100%;min-height:120px;max-height:560px;overflow:auto;border:1px solid #cbdfe7;border-radius:8px;background:#eef2f6"></div><label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input type="checkbox" id="ncConfirm" style="width:auto"> I reviewed the recipient and email.</label><button type="button" class="btn" id="ncSend" disabled>Send reviewed email</button></div><p id="ncStatus" role="status" aria-live="polite" style="white-space:pre-wrap"></p><hr><h3>My recent communications</h3><p style="font-size:12px;color:#526174">Accepted means Resend accepted the request; it does not prove inbox delivery. Unknown outcomes must be checked before retrying.</p><button type="button" class="btn alt" id="ncHistoryBtn">Refresh history</button><div id="ncHistory" style="margin-top:10px"></div></div></dialog>';
 async function api(action,data={}){
  const token=localStorage.getItem("boost-coach-staff-token-v1")||"";
  if(!token)throw Error("Sign in to Northern Coach View first.");
@@ -14,8 +14,36 @@ async function api(action,data={}){
  if(!res.ok)throw Error(body.error||("Email status: "+(body.status||"unavailable")));
  return body;
 }
+// Render only the approved email's passive markup, in a shadow root so
+// Coach View styles cannot leak into the preview. No active links or resources.
+function previewRoot(){const host=el("ncFrame");return host.shadowRoot||host.attachShadow({mode:"open"});}
+function renderPreview(html){
+ if(typeof html!=="string"||!html.trim())throw Error("No email content was returned. Please try preview again.");
+ const input=document.createElement("template");input.innerHTML=html;
+ const allowed=new Set(["TABLE","TBODY","THEAD","TFOOT","TR","TD","TH","P","H1","H2","H3","DIV","SPAN","STRONG","B","EM","I","BR","A"]);
+ const props=new Set(["margin","margin-top","margin-bottom","margin-left","margin-right","padding","padding-top","padding-bottom","padding-left","padding-right","background","background-color","color","font-family","font-size","font-weight","font-style","letter-spacing","line-height","text-align","text-decoration","display","width","max-width","min-width","border","border-radius","border-collapse","vertical-align"]);
+ function copy(node){
+  if(node.nodeType===Node.TEXT_NODE)return document.createTextNode(node.textContent||"");
+  if(node.nodeType!==Node.ELEMENT_NODE||!allowed.has(node.tagName))return null;
+  const tag=node.tagName==="A"?"span":node.tagName.toLowerCase(),out=document.createElement(tag);
+  for(const name of ["align","width","height","cellpadding","cellspacing","bgcolor","role","colspan","rowspan"]){
+   const value=node.getAttribute(name);if(value!==null&&/^[a-zA-Z0-9#% -]{1,40}$/.test(value))out.setAttribute(name,value);
+  }
+  for(const prop of Array.from(node.style||[])){
+   const val=node.style.getPropertyValue(prop);
+   if(props.has(prop)&&!/[()\\\\]/.test(val)&&!/@|url|expression|var\s*\(/i.test(val))out.style.setProperty(prop,val);
+  }
+  for(const child of node.childNodes){const safe=copy(child);if(safe)out.appendChild(safe);}
+  return out;
+ }
+ const wrapper=document.createElement("div");
+ wrapper.style.cssText="font-family:Arial,sans-serif;color:#182d45;background:#eef2f6;font-size:15px;overflow-wrap:anywhere";
+ for(const node of input.content.childNodes){const safe=copy(node);if(safe)wrapper.appendChild(safe);}
+ if(!wrapper.textContent.trim())throw Error("Email preview could not be rendered. Sending is disabled.");
+ previewRoot().replaceChildren(wrapper);
+}
 function message(s){el("ncStatus").textContent=s;}
-function invalidate(){pending=null;el("ncPreviewWrap").hidden=true;el("ncConfirm").checked=false;el("ncSend").disabled=true;el("ncFrame").srcdoc="";}
+function invalidate(){pending=null;el("ncPreviewWrap").hidden=true;el("ncConfirm").checked=false;el("ncSend").disabled=true;previewRoot().replaceChildren();}
 function recipientChanged(){
  const r=choices.find(x=>String(x.journey_id)===el("ncRecipient").value);
  el("ncName").value=r?.participant_name||"";el("ncEmail").value=r?.participant_email||"";
@@ -27,7 +55,7 @@ function lock(v){busy=v;for(const x of el("ncForm").elements)x.disabled=v;el("nc
 async function history(){try{const r=await api("history");const root=el("ncHistory");root.replaceChildren();if(!r.history.length){root.textContent="No communications yet.";return}for(const h of r.history){const row=document.createElement("div");row.style.cssText="padding:9px 0;border-bottom:1px solid #e1e8ed;overflow-wrap:anywhere";const title=document.createElement("strong");title.textContent=h.subject;const detail=document.createElement("div");detail.style.fontSize="12px";detail.textContent=new Date(h.created_at).toLocaleString()+" • "+h.recipient_email+" • "+h.mode+" • "+h.status;row.append(title,detail);root.append(row)}}catch(e){el("ncHistory").textContent=e.message}}
 async function open(id=""){
  if(!el("ncDialog"))return;
- invalidate();message("");el("ncHistory").replaceChildren();el("ncBanner").textContent="Loading authorized email configuration…";el("ncDialog").showModal();lock(true);
+ invalidate();config=null;message("");el("ncHistory").replaceChildren();el("ncBanner").textContent="Loading authorized email configuration…";el("ncDialog").showModal();lock(true);
  try{
   config=await api("config");choices=getRecords().filter(r=>r.participant_email&&r.journey_id);
   const select=el("ncRecipient");select.replaceChildren(new Option("New or interested participant (manual entry)",""));for(const r of choices)select.append(new Option((r.participant_name||"Participant")+" — "+r.participant_email,r.journey_id));select.value=id;recipientChanged();
@@ -48,7 +76,7 @@ function mount(opts){
  for(const k of ["ncName","ncEmail","ncSubject","ncNote","ncMode"])el(k).addEventListener("input",invalidate);
  el("ncConfirm").onchange=()=>{el("ncSend").disabled=!pending||!el("ncConfirm").checked||busy};
  el("ncHistoryBtn").onclick=history;
- el("ncForm").onsubmit=async e=>{e.preventDefault();if(busy)return;invalidate();message("Preparing preview…");lock(true);try{const p=payload(),r=await api("preview",p);pending={...p,preview_id:r.preview_id,request_id:crypto.randomUUID()};el("ncEnvelope").textContent="To: "+r.to+"\n"+(r.mode==="test"?"Intended participant: "+r.intended_recipient+"\n":"")+"Reply-To: "+r.reply_to+"\nSubject: "+r.subject;el("ncFrame").srcdoc=r.html;el("ncPreviewWrap").hidden=false;message("");}catch(e){message(e.message)}finally{lock(false)}};
+ el("ncForm").onsubmit=async e=>{e.preventDefault();if(busy)return;invalidate();message("Preparing preview…");lock(true);try{const p=payload(),r=await api("preview",p);renderPreview(r.html);pending={...p,preview_id:r.preview_id,request_id:crypto.randomUUID()};el("ncEnvelope").textContent="To: "+r.to+"\n"+(r.mode==="test"?"Intended participant: "+r.intended_recipient+"\n":"")+"Reply-To: "+r.reply_to+"\nSubject: "+r.subject;el("ncPreviewWrap").hidden=false;message("");}catch(e){message(e.message)}finally{lock(false)}};
  el("ncSend").onclick=async()=>{if(busy||!pending||!el("ncConfirm").checked)return;const request=pending;lock(true);message("Submitting email…");try{const r=await api("send",{...request,confirmed:true});message(r.status==="accepted"?"Email accepted by Resend. Check the receiving inbox.":"Send status: "+r.status);}catch(e){message(e.message+" Check history before attempting another send.");}finally{invalidate();lock(false);await history()}};
 }
 window.NorthernComms={mount,open};
