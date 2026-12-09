@@ -41,9 +41,12 @@ Deno.serve(async(req)=>{
   const {data:staff,error:ae}=await db.from("boost_staff_access").select("email,display_name,active,can_northern").eq("email",session.email_normalized).maybeSingle();
   if(ae||!staff?.active||!staff.can_northern||!emailOk(staff.email))return reply({error:"Northern Coach View access required"},403);
   const coach=staff.email.toLowerCase(),coachName=clean(staff.display_name,120)||"Your Career Coach";
+  const {data:testRoute,error:routeError}=await db.from("boost_northern_comms_test_routes").select("test_email").eq("coach_email",coach).maybeSingle();
+  if(routeError){console.error("comms test route lookup",routeError.code);return reply({error:"Test routing unavailable",code:"TEST_ROUTE_LOOKUP"},503);}
+  const testDest=testRoute?.test_email&&emailOk(testRoute.test_email)?testRoute.test_email.toLowerCase():coach;
   const raw=await req.text();if(raw.length>16000)return reply({error:"Request too large"},413);
   const b=JSON.parse(raw);
-  if(b.action==="config")return reply({templates:Object.entries(templates).map(([key,t])=>({key,label:t.label,subject:t.subject})),participant_send_enabled:enabled(),coach_email:coach,from:FROM});
+  if(b.action==="config")return reply({templates:Object.entries(templates).map(([key,t])=>({key,label:t.label,subject:t.subject})),participant_send_enabled:enabled(),coach_email:coach,test_email:testDest,from:FROM});
   if(b.action==="history"){
    const {data,error}=await db.from("boost_northern_comms_log").select("id,recipient_email,intended_recipient_email,subject,template_key,mode,status,created_at,provider_id").eq("coach_email",coach).order("created_at",{ascending:false}).limit(50);
    if(error)return reply({error:"History unavailable"},503);
@@ -65,27 +68,28 @@ Deno.serve(async(req)=>{
   if(/[\r\n]/.test(subject))return reply({error:"Invalid subject"},400);
   const mode=b.mode==="participant"?"participant":"test";
   if(mode==="participant"&&!enabled())return reply({error:"Participant sending is not enabled for this pilot"},403);
-  const dest=mode==="test"?coach:to;
+  const dest=mode==="test"?testDest:to;
+  if(mode==="test"&&testDest!==coach&&(journey||to!==testDest))return reply({error:"External test destination is restricted to a manual test using your authorized test email."},403);
   const finalSubject=mode==="test"?"[TEST] "+subject:subject;
   const {html,text}=render(t,name,note,coachName,coach);
   const previewId=await digest(JSON.stringify([coach,journey,to,dest,key,finalSubject,html,mode]));
   if(b.action==="preview")return reply({html,subject:finalSubject,to:dest,intended_recipient:to,reply_to:coach,preview_id:previewId,mode});
   if(b.confirmed!==true||b.preview_id!==previewId||!uuid.test(clean(b.request_id,36)))return reply({error:"Preview and confirm the current email before sending"},400);
   const apiKey=Deno.env.get("RESEND_NORTHERN_COMMS_API_KEY")||Deno.env.get("RESEND_API_KEY");
-  if(!apiKey)return reply({error:"Email sending is not configured"},503);
+  if(!apiKey){console.error("comms configuration: missing Resend key");return reply({error:"Email sending is not configured (MAIL_KEY_MISSING)."},503);}
   const id=b.request_id;
   const {data:reservation,error:reserveError}=await db.rpc("reserve_northern_comms",{p_id:id,p_coach:coach,p_to:dest,p_intended:to,p_journey:journey||null,p_template:key,p_subject:finalSubject,p_mode:mode});
-  if(reserveError)return reply({error:"Send reservation unavailable. No email submitted."},503);
+  if(reserveError){const code=String(reserveError.code||"UNKNOWN").replace(/[^A-Za-z0-9_-]/g,"").slice(0,32);console.error("comms reservation failed",code);return reply({error:"Send reservation unavailable ("+code+"). No email submitted.",code},503);}
   if(reservation!=="reserved")return reply({error:reservation==="duplicate"?"This request was already submitted. Check history.":"Pilot sending limit reached. Try another day."},409);
   let status="unknown",providerId:null|string=null;
   try{
    const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json","Idempotency-Key":"northern-comms/"+id},body:JSON.stringify({from:FROM,to:[dest],reply_to:coach,subject:finalSubject,html,text,tags:[{name:"type",value:"northern_coach_comms"},{name:"mode",value:mode}]}),signal:AbortSignal.timeout(12000)});
    const result=await response.json().catch(()=>({}));
    if(response.ok&&typeof result.id==="string"){status="accepted";providerId=result.id;}
-   else if(response.status>=400&&response.status<500&&response.status!==429){status="failed";}
+   else if(response.status>=400&&response.status<500&&response.status!==429){status="failed";console.error("comms provider rejected",response.status,String(result.name||"").replace(/[^A-Za-z0-9_-]/g,"").slice(0,64));}
   }catch(_){/* An ambiguous provider outcome is never automatically retried. */}
   const {error:updateError}=await db.from("boost_northern_comms_log").update({status,provider_id:providerId,updated_at:new Date().toISOString()}).eq("id",id).eq("coach_email",coach);
   if(updateError)return reply({status:"unknown",error:"Send outcome could not be recorded. Do not retry until checked."},502);
-  return reply({status,id,provider_id:providerId},status==="accepted"?200:502);
+  return reply({status,id,provider_id:providerId,...(status==="failed"?{error:"Email provider rejected the request. Check provider configuration."}:status==="unknown"?{error:"Email submission outcome unknown. Check history before retrying."}:{})},status==="accepted"?200:502);
  }catch(_){return reply({error:"Communication request could not be processed"},400);}
 });
