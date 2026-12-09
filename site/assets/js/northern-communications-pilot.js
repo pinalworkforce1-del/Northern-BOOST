@@ -29,9 +29,13 @@ function renderPreview(html){
   for(const name of ["align","width","height","cellpadding","cellspacing","bgcolor","role","colspan","rowspan"]){
    const value=node.getAttribute(name);if(value!==null&&/^[a-zA-Z0-9#% -]{1,40}$/.test(value))out.setAttribute(name,value);
   }
-  for(const prop of Array.from(node.style||[])){
-   const val=node.style.getPropertyValue(prop);
-   if(props.has(prop)&&!/[()\\\\]/.test(val)&&!/@|url|expression|var\s*\(/i.test(val))out.style.setProperty(prop,val);
+  for(const prop of props){
+   const val=node.style.getPropertyValue(prop);if(!val)continue;
+   // CSSOM serializes hex colors as rgb(...) and can expand background shorthands.
+   // Permit only numeric color functions, then reject every remaining function,
+   // escape, URL, and active CSS token before copying the allowlisted property.
+   const checked=val.replace(/\b(?:rgba?|hsla?)\(\s*[-\d.,%+\s/]+\)/gi,"COLOR");
+   if(props.has(prop)&&!/[()\\]/.test(checked)&&!/@|url|expression|var\s*\(/i.test(checked))out.style.setProperty(prop,val);
   }
   for(const child of node.childNodes){const safe=copy(child);if(safe)out.appendChild(safe);}
   return out;
