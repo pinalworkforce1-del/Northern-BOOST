@@ -1,0 +1,55 @@
+/* Northern BOOST Communications: staff-only pilot, mounted inside Coach View. */
+(() => {
+"use strict";
+const el=(id)=>document.getElementById(id);
+const cfg=window.BOOST_CONFIG||{};
+let getRecords=()=>[], config=null, pending=null, busy=false, choices=[];
+const modalHtml='<dialog id="ncDialog" style="width:min(760px,96vw);max-height:90vh;overflow:auto;border:1px solid #cbdfe7;border-radius:15px;padding:0;color:#182d45;background:#fff"><div style="padding:18px;background:#101d40;color:white;display:flex;align-items:center;justify-content:space-between"><div><small>NORTHERN BOOST • STAFF PILOT</small><h2 style="margin:4px 0">Participant Communications</h2></div><button type="button" class="btn alt" id="ncClose">Close</button></div><div style="padding:20px"><div id="ncBanner" style="background:#edf7f8;padding:12px;border-radius:8px;margin-bottom:12px">Loading authorized email configuration…</div><form id="ncForm" style="display:grid;gap:12px"><label>Recipient<select id="ncRecipient"><option value="">New or interested participant (manual entry)</option></select></label><label>Participant name<input id="ncName" maxlength="120" autocomplete="off"></label><label>Participant email<input id="ncEmail" type="email" maxlength="254" required autocomplete="off"></label><label>Template<select id="ncTemplate"></select></label><label>Subject<input id="ncSubject" maxlength="150" required></label><label>Personal message<textarea id="ncNote" maxlength="2000" rows="4" style="width:100%;padding:10px;border:1px solid #cbdfe7;border-radius:6px"></textarea></label><label>Send mode<select id="ncMode"><option value="test">Test — send to my staff email</option></select></label><button type="submit" class="btn" id="ncPreview">Preview email</button></form><div id="ncPreviewWrap" hidden style="margin-top:16px"><h3>Review before sending</h3><p id="ncEnvelope" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><iframe id="ncFrame" sandbox="" title="Email preview" style="width:100%;height:440px;border:1px solid #cbdfe7;border-radius:8px"></iframe><label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input type="checkbox" id="ncConfirm" style="width:auto"> I reviewed the recipient and email.</label><button type="button" class="btn" id="ncSend" disabled>Send reviewed email</button></div><p id="ncStatus" role="status" aria-live="polite" style="white-space:pre-wrap"></p><hr><h3>My recent communications</h3><p style="font-size:12px;color:#526174">Accepted means Resend accepted the request; it does not prove inbox delivery. Unknown outcomes must be checked before retrying.</p><button type="button" class="btn alt" id="ncHistoryBtn">Refresh history</button><div id="ncHistory" style="margin-top:10px"></div></div></dialog>';
+async function api(action,data={}){
+ const token=localStorage.getItem("boost-coach-staff-token-v1")||"";
+ if(!token)throw Error("Sign in to Northern Coach View first.");
+ const base=cfg.url||cfg.supabaseUrl,anon=cfg.key||cfg.supabaseAnonKey;
+ const res=await fetch(base+"/functions/v1/boost-northern-communications",{method:"POST",headers:{"Content-Type":"application/json","apikey":anon,"Authorization":"Bearer "+anon,"X-BOOST-Staff-Token":token},body:JSON.stringify({action,...data})});
+ const body=await res.json();
+ if(!res.ok)throw Error(body.error||("Email status: "+(body.status||"unavailable")));
+ return body;
+}
+function message(s){el("ncStatus").textContent=s;}
+function invalidate(){pending=null;el("ncPreviewWrap").hidden=true;el("ncConfirm").checked=false;el("ncSend").disabled=true;el("ncFrame").srcdoc="";}
+function recipientChanged(){
+ const r=choices.find(x=>String(x.journey_id)===el("ncRecipient").value);
+ el("ncName").value=r?.participant_name||"";el("ncEmail").value=r?.participant_email||"";
+ el("ncName").readOnly=!!r;el("ncEmail").readOnly=!!r;invalidate();
+}
+function templateChanged(){const t=config?.templates.find(x=>x.key===el("ncTemplate").value);el("ncSubject").value=t?.subject||"";invalidate();}
+function payload(){return {journey_id:el("ncRecipient").value,name:el("ncName").value,email:el("ncEmail").value,template:el("ncTemplate").value,subject:el("ncSubject").value,note:el("ncNote").value,mode:el("ncMode").value};}
+function lock(v){busy=v;for(const x of el("ncForm").elements)x.disabled=v;el("ncClose").disabled=v;el("ncConfirm").disabled=v;el("ncSend").disabled=v||!pending||!el("ncConfirm").checked;}
+async function history(){try{const r=await api("history");const root=el("ncHistory");root.replaceChildren();if(!r.history.length){root.textContent="No communications yet.";return}for(const h of r.history){const row=document.createElement("div");row.style.cssText="padding:9px 0;border-bottom:1px solid #e1e8ed;overflow-wrap:anywhere";const title=document.createElement("strong");title.textContent=h.subject;const detail=document.createElement("div");detail.style.fontSize="12px";detail.textContent=new Date(h.created_at).toLocaleString()+" • "+h.recipient_email+" • "+h.mode+" • "+h.status;row.append(title,detail);root.append(row)}}catch(e){el("ncHistory").textContent=e.message}}
+async function open(id=""){
+ if(!el("ncDialog"))return;
+ invalidate();message("");el("ncHistory").replaceChildren();el("ncBanner").textContent="Loading authorized email configuration…";el("ncDialog").showModal();lock(true);
+ try{
+  config=await api("config");choices=getRecords().filter(r=>r.participant_email&&r.journey_id);
+  const select=el("ncRecipient");select.replaceChildren(new Option("New or interested participant (manual entry)",""));for(const r of choices)select.append(new Option((r.participant_name||"Participant")+" — "+r.participant_email,r.journey_id));select.value=id;recipientChanged();
+  const templates=el("ncTemplate");templates.replaceChildren(...config.templates.map(t=>new Option(t.label,t.key)));templateChanged();el("ncNote").value="";
+  const mode=el("ncMode");mode.replaceChildren(new Option("Test — send to "+config.coach_email,"test"));if(config.participant_send_enabled)mode.append(new Option("Send to participant","participant"));mode.value="test";
+  el("ncBanner").textContent=config.participant_send_enabled?"Individual emails only. Review before sending.":"Pilot mode: test messages go only to your authorized staff email. Participant sending is locked.";
+  await history();
+ }catch(e){message(e.message);return}finally{lock(false);if(!config)el("ncPreview").disabled=true}
+}
+function mount(opts){
+ getRecords=opts.getRecords;
+ if(el("ncDialog"))return;
+ document.body.insertAdjacentHTML("beforeend",modalHtml);
+ const launch=document.createElement("button");launch.type="button";launch.className="btn";launch.textContent="Participant Communications";launch.onclick=()=>open();el("refresh").insertAdjacentElement("afterend",launch);
+ el("ncClose").onclick=()=>{invalidate();el("ncDialog").close()};
+ el("ncDialog").addEventListener("cancel",e=>{if(busy)e.preventDefault();else invalidate()});
+ el("ncRecipient").onchange=recipientChanged;el("ncTemplate").onchange=templateChanged;
+ for(const k of ["ncName","ncEmail","ncSubject","ncNote","ncMode"])el(k).addEventListener("input",invalidate);
+ el("ncConfirm").onchange=()=>{el("ncSend").disabled=!pending||!el("ncConfirm").checked||busy};
+ el("ncHistoryBtn").onclick=history;
+ el("ncForm").onsubmit=async e=>{e.preventDefault();if(busy)return;invalidate();message("Preparing preview…");lock(true);try{const p=payload(),r=await api("preview",p);pending={...p,preview_id:r.preview_id,request_id:crypto.randomUUID()};el("ncEnvelope").textContent="To: "+r.to+"\n"+(r.mode==="test"?"Intended participant: "+r.intended_recipient+"\n":"")+"Reply-To: "+r.reply_to+"\nSubject: "+r.subject;el("ncFrame").srcdoc=r.html;el("ncPreviewWrap").hidden=false;message("");}catch(e){message(e.message)}finally{lock(false)}};
+ el("ncSend").onclick=async()=>{if(busy||!pending||!el("ncConfirm").checked)return;const request=pending;lock(true);message("Submitting email…");try{const r=await api("send",{...request,confirmed:true});message(r.status==="accepted"?"Email accepted by Resend. Check the receiving inbox.":"Send status: "+r.status);}catch(e){message(e.message+" Check history before attempting another send.");}finally{invalidate();lock(false);await history()}};
+}
+window.NorthernComms={mount,open};
+})();
