@@ -101,7 +101,7 @@ const templates:Record<string,EmailTemplate>={
     "label": "Let’s Get Ready 2 Work!",
     "subject": "Let’s Get Ready 2 Work!",
     "heading": "Your next opportunity awaits.",
-    "body": "When your Career Coach has made Ready 2 Work available, build the skills and confidence to prepare for employment.",
+    "body": "You're ready to begin your job search journey, and we're here to help! Ready 2 Work is now available to you in BOOST. Explore three interactive experiences designed to strengthen your workplace skills, build a professional resume, and prepare you to interview with confidence.",
     "steps": [
       [
         "Soft Skills Basecamp",
@@ -120,7 +120,7 @@ const templates:Record<string,EmailTemplate>={
         "Complete all three experiences and celebrate your employment readiness achievement."
       ]
     ],
-    "cta": "OPEN BOOST — READY 2 WORK"
+    "cta": "BEGIN READY 2 WORK"
   },
   "appointment": {
     "group": "Engagement & follow-up",
