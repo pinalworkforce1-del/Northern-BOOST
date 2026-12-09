@@ -64,7 +64,7 @@ async function open(id=""){
   config=await api("config");choices=getRecords().filter(r=>r.participant_email&&r.journey_id);
   const select=el("ncRecipient");select.replaceChildren(new Option("New or interested participant (manual entry)",""));for(const r of choices)select.append(new Option((r.participant_name||"Participant")+" — "+r.participant_email,r.journey_id));select.value=id;recipientChanged();
   const templates=el("ncTemplate");templates.replaceChildren();const groups=new Map();for(const t of config.templates){const g=t.group||"Email templates";if(!groups.has(g)){const optgroup=document.createElement("optgroup");optgroup.label=g;groups.set(g,optgroup);templates.append(optgroup);}groups.get(g).append(new Option(t.label,t.key));}templateChanged();el("ncNote").value="";
-  const mode=el("ncMode");mode.replaceChildren(new Option("Test — send to "+(config.test_email||config.coach_email),"test"));if(config.participant_send_enabled)mode.append(new Option("Send to participant","participant"));mode.value="test";
+  const mode=el("ncMode");mode.replaceChildren(new Option("Test — send to "+(config.test_email||config.coach_email),"test"));if(config.participant_send_enabled)mode.append(new Option("Send to participant","participant"));mode.value=config.participant_send_enabled?"participant":"test";
   el("ncBanner").textContent=config.participant_send_enabled?"Individual emails only. Review before sending.":"Pilot mode: test messages go only to your authorized test address ("+(config.test_email||config.coach_email)+"). Participant sending is locked.";
   await history();
  }catch(e){message(e.message);return}finally{lock(false);if(!config)el("ncPreview").disabled=true}
