@@ -177,7 +177,12 @@ const clean=(v:unknown,max:number)=>typeof v==="string"?v.trim().slice(0,max):""
 const emailOk=(v:string)=>v.length<=254&&/^[^\s@<>,";]+@[^\s@<>,";]+\.[^\s@<>,";]+$/.test(v)&&!/[\r\n]/.test(v);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest=async(v:string)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v))),x=>x.toString(16).padStart(2,"0")).join("");
-const enabled=()=>Deno.env.get("NORTHERN_COMMS_PARTICIPANT_SEND_ENABLED")==="true";
+async function enabled(coach:string){
+ if(!/^[^@\s]+@eckerd\.org$/i.test(coach))return false;
+ if(Deno.env.get("NORTHERN_COMMS_PARTICIPANT_SEND_ENABLED")==="false")return false;
+ const {data,error}=await db.from("boost_northern_comms_settings").select("participant_send_enabled").eq("singleton",true).maybeSingle();
+ return !error&&data?.participant_send_enabled===true;
+}
 function render(t:EmailTemplate,name:string,note:string,coach:string,reply:string){
  const greeting=name?"Hi "+name+",":"Hello,";
  const footer="Completing BOOST does not guarantee program eligibility, enrollment, services, or funding.";
@@ -209,7 +214,7 @@ Deno.serve(async(req)=>{
   const testDest=testRoute?.test_email&&emailOk(testRoute.test_email)?testRoute.test_email.toLowerCase():coach;
   const raw=await req.text();if(raw.length>16000)return reply({error:"Request too large"},413);
   const b=JSON.parse(raw);
-  if(b.action==="config")return reply({templates:Object.entries(templates).map(([key,t])=>({key,label:t.label,subject:t.subject,group:t.group})),participant_send_enabled:enabled(),coach_email:coach,test_email:testDest,from:FROM});
+  if(b.action==="config")return reply({templates:Object.entries(templates).map(([key,t])=>({key,label:t.label,subject:t.subject,group:t.group})),participant_send_enabled:await enabled(coach),coach_email:coach,test_email:testDest,from:FROM});
   if(b.action==="history"){
    const {data,error}=await db.from("boost_northern_comms_log").select("id,recipient_email,intended_recipient_email,subject,template_key,mode,status,created_at,provider_id").eq("coach_email",coach).order("created_at",{ascending:false}).limit(50);
    if(error)return reply({error:"History unavailable"},503);
@@ -231,7 +236,7 @@ Deno.serve(async(req)=>{
   if(/[\r\n]/.test(subject))return reply({error:"Invalid subject"},400);
   if(key==="personal"&&!note)return reply({error:"Enter your personal message."},400);
   const mode=b.mode==="participant"?"participant":"test";
-  if(mode==="participant"&&!enabled())return reply({error:"Participant sending is not enabled for this pilot"},403);
+  if(mode==="participant"&&!(await enabled(coach)))return reply({error:"Participant sending is not enabled for this pilot"},403);
   if(key==="ready2work"&&mode==="participant"){
    if(!journey)return reply({error:"Select an existing Northern participant before sending a Ready 2 Work invitation."},400);
    const {data:access,error:accessError}=await db.from("boost_northern_ready2work_access").select("enabled").eq("journey_id",journey).maybeSingle();
@@ -245,7 +250,7 @@ Deno.serve(async(req)=>{
   const previewId=await digest(JSON.stringify([coach,journey,to,dest,key,finalSubject,html,mode]));
   if(b.action==="preview")return reply({html,subject:finalSubject,to:dest,intended_recipient:to,reply_to:coach,preview_id:previewId,mode});
   if(b.confirmed!==true||b.preview_id!==previewId||!uuid.test(clean(b.request_id,36)))return reply({error:"Preview and confirm the current email before sending"},400);
-  const apiKey=Deno.env.get("RESEND_NORTHERN_COMMS_API_KEY")||Deno.env.get("RESEND_API_KEY");
+  const apiKey=Deno.env.get("RESEND_NORTHERN_COMMS_API_KEY");
   if(!apiKey){console.error("comms configuration: missing Resend key");return reply({error:"Email sending is not configured (MAIL_KEY_MISSING)."},503);}
   const id=b.request_id;
   const {data:reservation,error:reserveError}=await db.rpc("reserve_northern_comms",{p_id:id,p_coach:coach,p_to:dest,p_intended:to,p_journey:journey||null,p_template:key,p_subject:finalSubject,p_mode:mode});
