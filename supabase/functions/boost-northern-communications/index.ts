@@ -232,6 +232,12 @@ Deno.serve(async(req)=>{
   if(key==="personal"&&!note)return reply({error:"Enter your personal message."},400);
   const mode=b.mode==="participant"?"participant":"test";
   if(mode==="participant"&&!enabled())return reply({error:"Participant sending is not enabled for this pilot"},403);
+  if(key==="ready2work"&&mode==="participant"){
+   if(!journey)return reply({error:"Select an existing Northern participant before sending a Ready 2 Work invitation."},400);
+   const {data:access,error:accessError}=await db.from("boost_northern_ready2work_access").select("enabled").eq("journey_id",journey).maybeSingle();
+   if(accessError)return reply({error:"Ready 2 Work access could not be verified."},503);
+   if(access?.enabled!==true)return reply({error:"Enable Ready 2 Work for this participant before sending the invitation."},403);
+  }
   const dest=mode==="test"?testDest:to;
   if(mode==="test"&&testDest!==coach&&(journey||to!==testDest))return reply({error:"External test destination is restricted to a manual test using your authorized test email."},403);
   const finalSubject=mode==="test"?"[TEST] "+subject:subject;
