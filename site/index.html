@@ -147,5 +147,9 @@
 </div>
 <div class="overlay" id="stepDialog" hidden role="dialog" aria-modal="true" aria-labelledby="stepTitle"><div class="dialog"><button class="close" type="button" data-close="stepDialog" aria-label="Close">×</button><div class="rosie-dialog-head"><img src="https://pinalworkforce1-del.github.io/BOOST_Pathway-Portal/assets/images/rosie-guide-panel.webp" alt="Rosie, BOOST guide" onerror="this.onerror=null;this.src='assets/images/rosie-master.webp'"><div><div class="overline">ROSIE EXPLAINS</div><h2 id="stepTitle">Your next step</h2></div></div><p id="stepDescription"></p><p id="stepRequirement" class="requirement"></p><audio id="stepAudio" preload="none"></audio><div class="dialog-actions"><button class="btn secondary" id="playStepAudio" type="button">▶ Watch Rosie Introduce the Pathway</button><button class="btn secondary" id="askStepRosie" type="button">Ask Rosie a question</button><button class="btn primary" id="openStep" type="button" hidden>Open this step →</button></div><p id="audioStatus" class="subtle"></p></div></div>
 <script>document.documentElement.classList.add('js');</script>
+<script src="assets/js/northern-workshop-participant.js?v=20261228-suite1" defer></script>
+<script>
+(()=>{const wire=()=>{const shell=document.getElementById('appShell');if(!shell||document.getElementById('northernWorkshopLibraryLink'))return;const p=document.createElement('p');p.id='northernWorkshopLibraryLink';p.style.cssText='margin:16px 0;text-align:center';p.innerHTML='<a class="inline-btn" href="https://workshops.boostpathways.org/?area=northern" target="_blank" rel="noopener">Explore BOOST Workshops →</a>';shell.prepend(p)};document.addEventListener('DOMContentLoaded',wire);setTimeout(wire,1200)})();
+</script>
 </body>
 </html>
